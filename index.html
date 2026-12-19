@@ -1250,7 +1250,7 @@ async function createSignedApkPackageBlob(proj, pngOverride) {
     const USERS_KEY = 'arssy_users_v1';
     const PBKDF2_ITER = 210000;
     const enc = new TextEncoder(), dec = new TextDecoder();
-    const GOOGLE_CLIENT_ID = 'ISI_GOOGLE_CLIENT_ID.apps.googleusercontent.com'; // dari Google Cloud Console > Credentials > OAuth client ID (Web)
+    const GOOGLE_CLIENT_ID = '38234129208-3dc1qvn1mh8kjhd8nah8v8e1tkvheunk.apps.googleusercontent.com'; // dari Google Cloud Console > Credentials > OAuth client ID (Web)
     let currentLabel = '', currentUser = null, aesKey = null, memProjects = [], saveTimer = null, failCount = 0, lockUntil = 0;
     const AUTH_BTN = 'display:block;width:100%;padding:10px;margin-top:10px;border:2px solid #1a1a1a;border-radius:6px;box-shadow:3px 3px 0 #1a1a1a;font-weight:700;font-family:inherit;font-size:13px;cursor:pointer;color:#1a1a1a;';
     const AUTH_INPUT = 'width:100%;padding:9px;margin-top:8px;border:2px solid #1a1a1a;border-radius:6px;background:#fff;color:#1a1a1a;font-family:inherit;font-size:14px;box-sizing:border-box;';
