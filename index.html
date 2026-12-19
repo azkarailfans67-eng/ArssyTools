@@ -1,0 +1,1250 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HTML to APK Project Builder (Animated)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/forge/1.3.1/forge.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@500;700&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    @keyframes floatGlow {
+      0% { transform: translate(0, 0) scale(1); }
+      100% { transform: translate(36px, 24px) scale(1.12); }
+    }
+    @keyframes riseIn {
+      from { opacity: 0; transform: translateY(14px) scale(0.99); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    @keyframes panelFade {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes pulseDot {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.45); opacity: 0.55; }
+    }
+
+    .ambient-orb {
+      position: fixed;
+      border-radius: 9999px;
+      filter: blur(85px);
+      opacity: 0.22;
+      pointer-events: none;
+      z-index: 0;
+      animation: floatGlow 9s ease-in-out infinite alternate;
+    }
+    .orb-emerald { width: 280px; height: 280px; background: #10b981; top: -70px; left: -60px; }
+    .orb-sky { width: 320px; height: 320px; background: #0284c7; bottom: -90px; right: -70px; animation-delay: -4.5s; }
+
+    .card-anim { animation: riseIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) both; }
+    .panel-anim { animation: panelFade 0.25s ease-out both; }
+    .status-dot { animation: pulseDot 1.7s ease-in-out infinite; }
+
+    .interactive-card {
+      transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+    }
+    .interactive-card:hover {
+      border-color: rgba(52, 211, 153, 0.35);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+    }
+
+    .btn-anim {
+      transition: transform 0.18s ease, box-shadow 0.2s ease, filter 0.2s ease;
+    }
+    .btn-anim:hover { transform: translateY(-1px); filter: brightness(1.06); }
+    .btn-anim:active { transform: scale(0.97); }
+
+    :root {
+      --ink: #1a1a1a; --paper: #ffffff; --card: #f2f5f3;
+      --cyan: #7fcfdc; --orange: #fbab2c; --yellow: #fcb02c; --pink: #f4577a;
+      --shadow: 6px 6px 0 var(--ink); --shadow-sm: 4px 4px 0 var(--ink); --shadow-xs: 3px 3px 0 var(--ink);
+    }
+    html, body { font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace !important; }
+    body { background: var(--paper) !important; color: var(--ink) !important; }
+    .ambient-orb { display: none !important; }
+
+    .top-banner { background: var(--yellow); border-bottom: 2px solid var(--ink); overflow: hidden; white-space: nowrap; position: relative; z-index: 20; }
+    .top-banner-track { display: inline-block; padding: 7px 0; font-size: 14px; font-weight: 500; animation: marquee 28s linear infinite; }
+    .top-banner-track span { margin-right: 56px; }
+    @keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+
+    header { background: var(--paper) !important; border-bottom: 2px solid var(--ink) !important; backdrop-filter: none !important; }
+    header h1 { font-family: 'Comfortaa', 'IBM Plex Mono', sans-serif !important; font-weight: 700 !important; font-size: 1.6rem !important;
+      background: none !important; -webkit-text-fill-color: var(--ink) !important; color: var(--ink) !important; letter-spacing: -0.5px; }
+    header p { color: #444 !important; }
+    .status-dot { background: var(--pink) !important; box-shadow: 0 0 0 2px var(--ink) !important; width: 14px !important; height: 14px !important; }
+
+    .interactive-card { background: var(--card) !important; border: 2px solid var(--ink) !important; border-radius: 8px !important;
+      box-shadow: var(--shadow) !important; backdrop-filter: none !important; }
+    .interactive-card:hover { border-color: var(--ink) !important; box-shadow: var(--shadow) !important; }
+    h2 { font-family: 'Comfortaa', 'IBM Plex Mono', sans-serif; font-weight: 700 !important; font-size: 1rem !important; color: var(--ink) !important; }
+
+    .text-slate-100, .text-slate-200, .text-slate-300 { color: var(--ink) !important; }
+    .text-slate-400, .text-slate-500 { color: #4a4a4a !important; }
+    .text-emerald-300, .text-emerald-400, .text-sky-300 { color: #0b6f82 !important; }
+    .text-rose-400, .hover\:text-rose-300:hover { color: #d6246e !important; }
+    #btnSelectAllPerms { font-weight: 600; text-decoration: underline; }
+    .text-slate-600 { color: var(--ink) !important; }
+    code { background: #ffe6a8 !important; color: var(--ink) !important; border: 1px solid var(--ink); border-radius: 4px; padding: 0 4px; }
+    pre code { border: 0; }
+
+    .bg-slate-950, .bg-slate-900, .bg-slate-800, .bg-slate-900\/85, .bg-slate-950\/60, .bg-slate-950\/80 { background-color: var(--paper) !important; }
+    .bg-amber-950\/30 { background: #fff3c4 !important; }
+    .text-amber-300\/90 { color: var(--ink) !important; }
+    .border-slate-800, .border-slate-700, .border-slate-800\/90, .border-amber-800\/40, .hover\:border-slate-700:hover, .hover\:border-emerald-500\/40:hover {
+      border-color: var(--ink) !important; }
+    .border, .border-t, .border-b, .border-x { border-width: 2px !important; }
+    .rounded-lg, .rounded-xl, .rounded-2xl, .rounded-t-lg { border-radius: 6px !important; }
+    .rounded-t-lg { border-bottom-left-radius: 0 !important; border-bottom-right-radius: 0 !important; }
+    .backdrop-blur-sm, .backdrop-blur-md { backdrop-filter: none !important; }
+
+    .bg-slate-950\/60 { background-color: #e7ecea !important; }
+    .border-b.border-slate-800 { border-bottom: 2px solid var(--ink) !important; }
+
+    input[type=text], textarea { background: var(--paper) !important; color: var(--ink) !important; border: 2px solid var(--ink) !important; border-radius: 6px !important; font-family: inherit !important; }
+    input[type=text]::placeholder, textarea::placeholder { color: #8a8a8a !important; }
+    input[type=text]:focus, textarea:focus { outline: none !important; border-color: var(--ink) !important; box-shadow: 3px 3px 0 var(--cyan) !important; }
+    input[type=file]::file-selector-button { background: var(--cyan) !important; color: var(--ink) !important; border: 2px solid var(--ink) !important;
+      border-radius: 6px; padding: 4px 10px; font-family: inherit; font-weight: 600; cursor: pointer; box-shadow: 2px 2px 0 var(--ink); margin-right: 10px; }
+    input[type=checkbox] { accent-color: var(--pink); width: 15px; height: 15px; }
+    pre { background: var(--paper) !important; color: var(--ink) !important; }
+    textarea { color: var(--ink) !important; }
+
+    .btn-anim { background: var(--paper) !important; background-image: none !important; color: var(--ink) !important; border: 2px solid var(--ink) !important;
+      border-radius: 6px !important; font-weight: 600 !important; box-shadow: var(--shadow-xs) !important; filter: none !important;
+      transition: transform .1s ease, box-shadow .1s ease !important; }
+    .btn-anim:hover { transform: translate(-1px, -1px) !important; box-shadow: 4px 4px 0 var(--ink) !important; filter: none !important; }
+    .btn-anim:active { transform: translate(3px, 3px) !important; box-shadow: 0 0 0 var(--ink) !important; }
+    .btn-anim:disabled { opacity: .7; cursor: wait; }
+    #btnBuildDirect { background: var(--cyan) !important; box-shadow: var(--shadow-sm) !important; }
+    #btnDownloadZip { background: var(--orange) !important; box-shadow: var(--shadow-sm) !important; }
+    #btnBuildDirect, #btnDownloadZip { font-size: 15px !important; padding: 10px 18px !important; }
+    #btnBuildDirect:hover, #btnDownloadZip:hover { box-shadow: 6px 6px 0 var(--ink) !important; }
+    #btnBuildDirect:active, #btnDownloadZip:active { box-shadow: 0 0 0 var(--ink) !important; }
+
+    .tab-btn { background: #e7ecea !important; color: #4a4a4a !important; border: 2px solid var(--ink) !important; border-bottom: 0 !important; margin-right: 4px; font-weight: 600; }
+    .tab-btn.text-emerald-400 { background: var(--cyan) !important; color: var(--ink) !important; }
+
+    #permissionsContainer label:hover, #fileList li:hover { background: #fff3c4 !important; }
+    #fileList li, #permissionsContainer label { box-shadow: 2px 2px 0 var(--ink); }
+
+    #projectsModal { background: rgba(26,26,26,.55) !important; backdrop-filter: none !important; }
+    #projectsModal > div { background: var(--paper) !important; border: 2px solid var(--ink) !important; border-radius: 8px !important; box-shadow: 8px 8px 0 var(--ink) !important; }
+    #projectsModal h3 { color: var(--ink) !important; font-family: 'Comfortaa', sans-serif; }
+
+    .project-card {
+      background: var(--card);
+      border: 2px solid var(--ink);
+      border-radius: 8px;
+      box-shadow: var(--shadow-xs);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: transform .1s, box-shadow .1s;
+    }
+    .project-card:hover { transform: translate(-1px,-1px); box-shadow: 4px 4px 0 var(--ink); }
+    .project-card.active { background: #e9f7fa; }
+    .project-top {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      cursor: pointer;
+    }
+    .project-logo {
+      width: 52px;
+      height: 52px;
+      border: 2px solid var(--ink);
+      border-radius: 8px;
+      object-fit: cover;
+      background: var(--orange);
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 22px;
+      color: var(--ink);
+    }
+    .project-meta { min-width: 0; flex: 1; color: var(--ink); }
+    .project-meta b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+    .project-meta small { display: block; color: #4a4a4a; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .project-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      border-top: 2px solid var(--ink);
+      padding-top: 10px;
+    }
+    .btn-download-apk {
+      width: 100%;
+      background: var(--cyan) !important;
+      color: var(--ink) !important;
+      border: 2px solid var(--ink);
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 2px 2px 0 var(--ink);
+      text-align: center;
+    }
+    .btn-download-apk:hover { background: #67c2d1 !important; }
+    .project-sub-actions {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+    }
+    .project-load { color: #0b6f82; font-weight: 600; text-decoration: underline; background: none; border: 0; cursor: pointer; }
+    .project-del { color: #d6246e; font-weight: 600; text-decoration: underline; background: none; border: 0; cursor: pointer; }
+    .project-empty { grid-column: 1 / -1; text-align: center; color: #4a4a4a; font-size: 12px; padding: 24px 8px; border: 2px dashed var(--ink); border-radius: 8px; }
+
+    iframe#livePreview { border-top: 0; background: #fff; }
+    ::selection { background: var(--cyan); color: var(--ink); }
+    ::-webkit-scrollbar { width: 12px; height: 12px; }
+    ::-webkit-scrollbar-track { background: #e7ecea; border-left: 2px solid var(--ink); }
+    ::-webkit-scrollbar-thumb { background: var(--cyan); border: 2px solid var(--ink); }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col relative overflow-x-hidden">
+  <div class="top-banner"><div class="top-banner-track">
+    <span>🚀 Ubah HTML-mu jadi paket proyek &amp; unduh langsung di browser</span><span>📦 Atur nama, logo, dan izin aplikasi sesukamu</span><span>🚀 Ubah HTML-mu jadi paket proyek &amp; unduh langsung di browser</span><span>📦 Atur nama, logo, dan izin aplikasi sesukamu</span>
+  </div></div>
+  <div class="ambient-orb orb-emerald"></div>
+  <div class="ambient-orb orb-sky"></div>
+
+  <header class="relative z-10 border-b border-slate-800/90 bg-slate-900/85 backdrop-blur-md px-4 py-3 flex flex-wrap items-center justify-between gap-3 card-anim">
+    <div class="flex items-center gap-3">
+      <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_12px_#34d399] status-dot"></span>
+      <div>
+        <h1 class="text-lg font-bold bg-gradient-to-r from-white via-emerald-300 to-sky-300 bg-clip-text text-transparent">
+          HTML to APK Project Builder
+        </h1>
+        <p class="text-xs text-slate-400">
+          Struktur proyek <code class="text-slate-200">assets/www/index.html</code> — klik <strong>Buat Aplikasi Langsung</strong> lalu tekan <strong>Download</strong> di proyek
+        </p>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <button id="btnProjects" type="button" class="btn-anim bg-slate-800 text-slate-100 font-semibold text-sm px-4 py-2 rounded-lg cursor-pointer">
+        Proyek (<span id="projectCount">0</span>)
+      </button>
+      <button id="btnBuildDirect" type="button" class="btn-anim bg-slate-800 hover:bg-slate-700 border border-emerald-500/40 text-emerald-300 font-semibold text-sm px-4 py-2 rounded-lg cursor-pointer">
+        Buat Aplikasi Langsung
+      </button>
+      <button id="btnDownloadZip" type="button" class="btn-anim bg-gradient-to-r from-emerald-400 to-sky-400 text-slate-950 font-semibold text-sm px-4 py-2 rounded-lg shadow-lg shadow-emerald-500/20 cursor-pointer">
+        Buat Zip (.zip)
+      </button>
+    </div>
+  </header>
+
+  <main class="relative z-10 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 p-4">
+    <section class="lg:col-span-4 flex flex-col gap-4">
+      <div class="interactive-card card-anim bg-slate-900/85 backdrop-blur-sm border border-slate-800 rounded-xl p-4 space-y-3" style="animation-delay: 0.06s;">
+        <h2 class="text-sm font-semibold text-slate-200">Pengaturan Aplikasi</h2>
+        <p id="currentProjectLabel" class="text-[11px] text-slate-400">Proyek baru (belum disimpan)</p>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Nama Aplikasi</label>
+          <input id="appName" type="text" value="Aplikasi HTML Ku" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm transition focus:outline-none focus:border-emerald-400" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Package Name</label>
+          <input id="packageName" type="text" value="com.contoh.aplikasihtml" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm transition focus:outline-none focus:border-emerald-400" />
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Versi (contoh: 1.0)</label>
+            <input id="versionName" type="text" value="1.0" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Kode Versi (angka)</label>
+            <input id="versionCode" type="text" inputmode="numeric" value="1" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <p class="col-span-2 text-[11px] text-slate-400">Naikkan Kode Versi tiap update supaya APK baru bisa menimpa yang lama di HP.</p>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Logo Aplikasi (Opsional)</label>
+          <input id="logoInput" type="file" accept="image/*" class="block w-full text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-slate-800 file:text-slate-200 hover:file:bg-slate-700 file:transition" />
+          <div id="logoPreviewWrap" class="mt-2 hidden items-center gap-2 panel-anim">
+            <img id="logoPreviewImg" alt="Logo" class="w-10 h-10 rounded-lg object-cover border border-slate-700" />
+            <span id="logoFileName" class="text-xs text-slate-400 truncate"></span>
+          </div>
+        </div>
+
+        <div class="space-y-2 pt-1">
+          <div class="flex items-center justify-between gap-2">
+            <span class="block text-xs text-slate-400">Izin Android (Permissions)</span>
+            <div class="flex items-center gap-2 text-[11px]">
+              <button type="button" id="btnSelectAllPerms" class="text-emerald-400 hover:underline cursor-pointer">Pilih semua</button>
+              <span class="text-slate-600">|</span>
+              <button type="button" id="btnClearPerms" class="text-slate-400 hover:text-slate-200 cursor-pointer">Kosongkan</button>
+            </div>
+          </div>
+          <input id="permSearch" type="text" placeholder="Cari permission..." class="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs transition focus:outline-none focus:border-emerald-400" />
+          <div id="permissionsContainer" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-52 overflow-y-auto pr-1 text-[11px]"></div>
+          <div class="flex gap-2 pt-1">
+            <input id="customPermInput" type="text" placeholder="Tambah permission manual, misal: android.permission.FLASHLIGHT" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] transition focus:outline-none focus:border-emerald-400" />
+            <button type="button" id="btnAddPerm" class="btn-anim bg-slate-800 hover:bg-slate-700 text-slate-100 text-[11px] font-medium px-2.5 py-1.5 rounded-lg cursor-pointer shrink-0">
+              + Izin
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="interactive-card card-anim bg-slate-900/85 backdrop-blur-sm border border-slate-800 rounded-xl p-4 space-y-3 flex-1" style="animation-delay: 0.12s;">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-slate-200">File di <code class="text-emerald-400">assets/www/</code></h2>
+        </div>
+        <div class="flex gap-2">
+          <input id="newFilePath" type="text" placeholder="Contoh: css/style.css atau js/app.js" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs transition focus:outline-none focus:border-emerald-400" />
+          <button id="btnAddFile" type="button" class="btn-anim bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-medium px-3 py-1.5 rounded-lg cursor-pointer">
+            + Tambah
+          </button>
+        </div>
+        <ul id="fileList" class="space-y-1.5 text-xs max-h-56 overflow-y-auto"></ul>
+        <p class="text-[11px] text-amber-300/90 bg-amber-950/30 border border-amber-800/40 rounded-lg p-2.5">
+          APK dibuat dengan manifest biner (AXML), classes.dex (WebView), resources.arsc, dan tanda tangan v1. Kunci tanda tangan disimpan di browser agar update bisa menimpa versi lama. Jika data situs dihapus, kunci hilang dan APK baru harus diinstal ulang setelah mencopot yang lama.
+        </p>
+      </div>
+    </section>
+
+    <section class="lg:col-span-8 flex flex-col gap-4">
+      <div class="interactive-card card-anim bg-slate-900/85 backdrop-blur-sm border border-slate-800 rounded-xl overflow-hidden flex flex-col" style="animation-delay: 0.1s;">
+        <div class="flex items-center justify-between border-b border-slate-800 bg-slate-950/60 px-3 pt-2 gap-2 flex-wrap">
+          <div class="flex items-center gap-1">
+            <button id="tabHtmlBtn" type="button" data-tab="html" class="tab-btn px-3 py-2 text-xs font-medium rounded-t-lg bg-slate-900 text-emerald-400 border-t border-x border-slate-800 transition cursor-pointer">
+              assets/www/index.html
+            </button>
+            <button type="button" data-tab="manifest" class="tab-btn px-3 py-2 text-xs font-medium rounded-t-lg text-slate-400 hover:text-slate-200 transition cursor-pointer">
+              AndroidManifest.xml
+            </button>
+          </div>
+          <span id="activeFileLabel" class="text-[11px] text-slate-400 pb-1.5">Mengedit: index.html</span>
+        </div>
+
+        <div id="panel-html" class="panel-anim p-3">
+          <textarea id="codeEditor" rows="16" spellcheck="false" class="w-full bg-slate-950 border border-slate-800 rounded-lg p-3 text-xs leading-relaxed focus:outline-none focus:border-emerald-400"></textarea>
+        </div>
+
+        <div id="panel-manifest" class="panel-anim hidden p-3">
+          <pre id="manifestPreview" class="w-full bg-slate-950 border border-slate-800 rounded-lg p-3 text-xs leading-relaxed overflow-x-auto max-h-96"></pre>
+        </div>
+      </div>
+
+      <div class="interactive-card card-anim bg-slate-900/85 backdrop-blur-sm border border-slate-800 rounded-xl overflow-hidden flex flex-col flex-1 min-h-[300px]" style="animation-delay: 0.16s;">
+        <div class="flex items-center justify-between border-b border-slate-800 bg-slate-950/60 px-3 py-2">
+          <h2 class="text-sm font-semibold text-slate-200">Pratinjau Langsung (Live Preview)</h2>
+          <button id="btnRefreshPreview" type="button" class="btn-anim bg-slate-800 hover:bg-slate-700 text-xs px-2.5 py-1 rounded-lg cursor-pointer">
+            Muat Ulang
+          </button>
+        </div>
+        <iframe id="livePreview" sandbox="allow-scripts allow-modals allow-forms" class="w-full flex-1 min-h-[260px]"></iframe>
+      </div>
+    </section>
+  </main>
+
+  <div id="projectsModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4">
+    <div class="w-full max-w-2xl p-5 space-y-4">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <div>
+          <h3 class="text-base font-bold">Proyek Siap Download</h3>
+          <p id="buildReadyNotice" class="text-xs text-slate-400">Pilih tombol Download di bawah proyek untuk mengunduh file .apk</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btnNewProject" type="button" class="btn-anim text-xs px-3 py-1.5 cursor-pointer">+ Proyek Baru</button>
+          <button id="btnCloseProjectsModal" type="button" class="btn-anim text-xs px-3 py-1.5 cursor-pointer">Tutup</button>
+        </div>
+      </div>
+      <div id="projectsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-96 overflow-y-auto pr-1"></div>
+    </div>
+  </div>
+
+  <script>
+    const DEFAULT_PERMISSIONS = [
+      'android.permission.INTERNET',
+      'android.permission.ACCESS_NETWORK_STATE',
+      'android.permission.ACCESS_WIFI_STATE',
+      'android.permission.CAMERA',
+      'android.permission.RECORD_AUDIO',
+      'android.permission.READ_EXTERNAL_STORAGE',
+      'android.permission.WRITE_EXTERNAL_STORAGE',
+      'android.permission.VIBRATE',
+      'android.permission.WAKE_LOCK',
+      'android.permission.ACCESS_FINE_LOCATION',
+      'android.permission.ACCESS_COARSE_LOCATION',
+      'android.permission.POST_NOTIFICATIONS',
+      'android.permission.MANAGE_EXTERNAL_STORAGE',
+      'android.permission.READ_MEDIA_IMAGES',
+      'android.permission.READ_MEDIA_VIDEO',
+      'android.permission.READ_MEDIA_AUDIO',
+      'android.permission.REQUEST_INSTALL_PACKAGES'
+    ];
+
+    const DEFAULT_HTML = `<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aplikasi HTML Ku</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      margin: 0;
+      padding: 24px;
+      background: #f8fafc;
+      color: #0f172a;
+      text-align: center;
+    }
+    .box {
+      max-width: 420px;
+      margin: 40px auto;
+      background: #ffffff;
+      border: 2px solid #0f172a;
+      border-radius: 12px;
+      padding: 24px;
+      box-shadow: 5px 5px 0 #0f172a;
+    }
+    button {
+      margin-top: 14px;
+      padding: 10px 18px;
+      border: 2px solid #0f172a;
+      border-radius: 8px;
+      background: #7fcfdc;
+      font-weight: 700;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h1>Halo dari Aplikasi HTML!</h1>
+    <p>Edit file <strong>index.html</strong> lalu klik <strong>Buat Aplikasi Langsung</strong>, buka daftar proyek, dan tekan <strong>Download</strong>.</p>
+    <button onclick="document.getElementById('out').textContent = 'Tombol berfungsi pada ' + new Date().toLocaleTimeString('id-ID')">Tes Interaksi</button>
+    <p id="out"></p>
+  </div>
+</body>
+</html>`;
+
+    const STORAGE_KEY = 'html_to_apk_projects_v1';
+
+    let state = {
+      projectId: null,
+      files: {
+        'index.html': DEFAULT_HTML
+      },
+      activeFile: 'index.html',
+      permissions: [...DEFAULT_PERMISSIONS],
+      selectedPerms: ['android.permission.INTERNET', 'android.permission.ACCESS_NETWORK_STATE'],
+      logoDataUrl: '',
+      logoName: ''
+    };
+
+    const el = {
+      appName: document.getElementById('appName'),
+      packageName: document.getElementById('packageName'),
+      versionName: document.getElementById('versionName'),
+      versionCode: document.getElementById('versionCode'),
+      logoInput: document.getElementById('logoInput'),
+      logoPreviewWrap: document.getElementById('logoPreviewWrap'),
+      logoPreviewImg: document.getElementById('logoPreviewImg'),
+      logoFileName: document.getElementById('logoFileName'),
+      permSearch: document.getElementById('permSearch'),
+      permissionsContainer: document.getElementById('permissionsContainer'),
+      customPermInput: document.getElementById('customPermInput'),
+      btnAddPerm: document.getElementById('btnAddPerm'),
+      btnSelectAllPerms: document.getElementById('btnSelectAllPerms'),
+      btnClearPerms: document.getElementById('btnClearPerms'),
+      newFilePath: document.getElementById('newFilePath'),
+      btnAddFile: document.getElementById('btnAddFile'),
+      fileList: document.getElementById('fileList'),
+      codeEditor: document.getElementById('codeEditor'),
+      manifestPreview: document.getElementById('manifestPreview'),
+      activeFileLabel: document.getElementById('activeFileLabel'),
+      tabHtmlBtn: document.getElementById('tabHtmlBtn'),
+      livePreview: document.getElementById('livePreview'),
+      btnRefreshPreview: document.getElementById('btnRefreshPreview'),
+      btnBuildDirect: document.getElementById('btnBuildDirect'),
+      btnDownloadZip: document.getElementById('btnDownloadZip'),
+      btnProjects: document.getElementById('btnProjects'),
+      projectCount: document.getElementById('projectCount'),
+      currentProjectLabel: document.getElementById('currentProjectLabel'),
+      projectsModal: document.getElementById('projectsModal'),
+      buildReadyNotice: document.getElementById('buildReadyNotice'),
+      btnCloseProjectsModal: document.getElementById('btnCloseProjectsModal'),
+      btnNewProject: document.getElementById('btnNewProject'),
+      projectsGrid: document.getElementById('projectsGrid')
+    };
+
+    function sanitizeFilename(name) {
+      return (name || 'aplikasi-html')
+        .toLowerCase()
+        .replace(/[^a-z0-9-_]+/g, '-')
+        .replace(/^-+|-+$/g, '') || 'aplikasi-html';
+    }
+
+    function escapeXml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function buildManifestXmlFromProject(proj) {
+      const pkg = escapeXml(proj.packageName || 'com.contoh.aplikasihtml');
+      const vName = escapeXml(proj.versionName || '1.0');
+      const vCode = escapeXml(String(proj.versionCode || '1').replace(/\D+/g, '') || '1');
+      const label = escapeXml(proj.appName || 'Aplikasi HTML Ku');
+      const perms = Array.isArray(proj.selectedPerms) ? proj.selectedPerms : [];
+
+      const permLines = perms.map(
+        p => `    <uses-permission android:name="${escapeXml(p)}" />`
+      ).join('\n');
+
+      return `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="${pkg}"
+    android:versionCode="${vCode}"
+    android:versionName="${vName}">
+
+    <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="28" />
+
+${permLines}
+
+    <application
+        android:label="${label}"
+        android:icon="@mipmap/ic_launcher"
+        android:usesCleartextTraffic="true">
+        <activity
+            android:name="com.htmlapk.shell.MainActivity"
+            android:exported="true"
+            android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>`;
+    }
+
+    function getCurrentProjectSnapshot() {
+      state.files[state.activeFile] = el.codeEditor.value;
+      return {
+        id: state.projectId || `proj_${Date.now()}`,
+        appName: el.appName.value.trim() || 'Aplikasi HTML Ku',
+        packageName: el.packageName.value.trim() || 'com.contoh.aplikasihtml',
+        versionName: el.versionName.value.trim() || '1.0',
+        versionCode: el.versionCode.value.trim() || '1',
+        files: { ...state.files },
+        permissions: [...state.permissions],
+        selectedPerms: [...state.selectedPerms],
+        logoDataUrl: state.logoDataUrl,
+        logoName: state.logoName,
+        updatedAt: new Date().toLocaleString('id-ID')
+      };
+    }
+
+    function renderManifest() {
+      el.manifestPreview.textContent = buildManifestXmlFromProject(getCurrentProjectSnapshot());
+    }
+
+    function renderPermissions() {
+      const q = (el.permSearch.value || '').toLowerCase().trim();
+      const filtered = state.permissions.filter(p => p.toLowerCase().includes(q));
+      el.permissionsContainer.innerHTML = '';
+
+      filtered.forEach(perm => {
+        const checked = state.selectedPerms.includes(perm);
+        const label = document.createElement('label');
+        label.className = 'flex items-center gap-1.5 bg-slate-950 border border-slate-800 rounded px-2 py-1.5 cursor-pointer transition truncate';
+        label.title = perm;
+
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = checked;
+        cb.addEventListener('change', () => {
+          if (cb.checked) {
+            if (!state.selectedPerms.includes(perm)) state.selectedPerms.push(perm);
+          } else {
+            state.selectedPerms = state.selectedPerms.filter(x => x !== perm);
+          }
+          renderManifest();
+          saveCurrentProjectQuiet();
+        });
+
+        const span = document.createElement('span');
+        span.className = 'truncate';
+        span.textContent = perm.replace('android.permission.', '');
+
+        label.appendChild(cb);
+        label.appendChild(span);
+        el.permissionsContainer.appendChild(label);
+      });
+    }
+
+    function renderFileList() {
+      el.fileList.innerHTML = '';
+      Object.keys(state.files).forEach(path => {
+        const li = document.createElement('li');
+        li.className = 'flex items-center justify-between gap-2 bg-slate-950 border border-slate-800 rounded px-2.5 py-1.5';
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `text-left truncate flex-1 cursor-pointer ${path === state.activeFile ? 'font-bold text-emerald-400' : ''}`;
+        btn.textContent = `assets/www/${path}`;
+        btn.addEventListener('click', () => {
+          state.files[state.activeFile] = el.codeEditor.value;
+          state.activeFile = path;
+          el.codeEditor.value = state.files[path] ?? '';
+          el.tabHtmlBtn.textContent = `assets/www/${path}`;
+          el.activeFileLabel.textContent = `Mengedit: ${path}`;
+          renderFileList();
+        });
+
+        li.appendChild(btn);
+
+        if (path !== 'index.html') {
+          const del = document.createElement('button');
+          del.type = 'button';
+          del.className = 'text-rose-400 hover:text-rose-300 text-[11px] font-semibold cursor-pointer';
+          del.textContent = 'Hapus';
+          del.addEventListener('click', () => {
+            delete state.files[path];
+            if (state.activeFile === path) {
+              state.activeFile = 'index.html';
+              el.codeEditor.value = state.files['index.html'] ?? '';
+              el.tabHtmlBtn.textContent = 'assets/www/index.html';
+              el.activeFileLabel.textContent = 'Mengedit: index.html';
+            }
+            renderFileList();
+            updatePreview();
+            saveCurrentProjectQuiet();
+          });
+          li.appendChild(del);
+        }
+
+        el.fileList.appendChild(li);
+      });
+    }
+
+    function updatePreview() {
+      state.files[state.activeFile] = el.codeEditor.value;
+      let html = state.files['index.html'] || '';
+
+      Object.entries(state.files).forEach(([filePath, content]) => {
+        if (filePath === 'index.html') return;
+        const escapedPath = filePath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        if (filePath.endsWith('.css')) {
+          const styleTag = `<style>\n${content}\n</style>`;
+          html = html.replace(new RegExp(`<link[^>]*href=["']\\.?\\/?${escapedPath}["'][^>]*>`, 'gi'), styleTag);
+        } else if (filePath.endsWith('.js')) {
+          const scriptTag = `<script>\n${content}\n<\/script>`;
+          html = html.replace(new RegExp(`<script[^>]*src=["']\\.?\\/?${escapedPath}["'][^>]*><\\/script>`, 'gi'), scriptTag);
+        }
+      });
+
+      el.livePreview.srcdoc = html;
+    }
+
+    function triggerBrowserDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    }
+
+    async function createProjectZipBlob(proj) {
+      const zip = new JSZip();
+      zip.file('AndroidManifest.xml', buildManifestXmlFromProject(proj));
+
+      Object.entries(proj.files || {}).forEach(([relPath, content]) => {
+        const cleanPath = relPath.replace(/^\/+/, '');
+        zip.file(`assets/www/${cleanPath}`, content);
+      });
+
+      if (proj.logoDataUrl && proj.logoDataUrl.includes(',')) {
+        const base64Part = proj.logoDataUrl.split(',')[1];
+        zip.file('res/mipmap-hdpi/ic_launcher.png', base64Part, { base64: true });
+      }
+
+      return await zip.generateAsync({
+        type: 'blob',
+        compression: 'DEFLATE',
+        compressionOptions: { level: 6 }
+      });
+    }
+
+    async function downloadProjectApk(proj) {
+      const baseName = sanitizeFilename(proj.appName);
+      const vName = sanitizeFilename(proj.versionName || '1.0');
+      const apkFilename = `${baseName}-v${vName}.apk`;
+      const apkBlob = await createSignedApkPackageBlob(proj);
+      triggerBrowserDownload(apkBlob, apkFilename);
+    }
+
+    async function finishBuildAndOpenProjects() {
+      el.btnBuildDirect.disabled = true;
+      const originalText = el.btnBuildDirect.textContent;
+      el.btnBuildDirect.textContent = 'Memproses...';
+
+      await new Promise(resolve => setTimeout(resolve, 200));
+      const record = saveCurrentProjectQuiet();
+
+      el.btnBuildDirect.disabled = false;
+      el.btnBuildDirect.textContent = originalText;
+
+      el.buildReadyNotice.textContent = `Selesai dibuat: ${record.appName} (v${record.versionName}). Tekan Download di bawah untuk mengunduh.`;
+      renderProjectsModal();
+      el.projectsModal.classList.remove('hidden');
+      el.projectsModal.classList.add('flex');
+    }
+
+    async function downloadZipProject() {
+      const snap = getCurrentProjectSnapshot();
+      const baseName = sanitizeFilename(snap.appName);
+      const zipFilename = `${baseName}-project.zip`;
+      const zipBlob = await createProjectZipBlob(snap);
+      triggerBrowserDownload(zipBlob, zipFilename);
+    }
+
+    function getSavedProjects() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+      } catch {
+        return [];
+      }
+    }
+
+    function setSavedProjects(list) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+      el.projectCount.textContent = String(list.length);
+    }
+
+    function saveCurrentProjectQuiet() {
+      const record = getCurrentProjectSnapshot();
+      state.projectId = record.id;
+
+      const list = getSavedProjects();
+      const idx = list.findIndex(item => item.id === record.id);
+      if (idx >= 0) list[idx] = record;
+      else list.unshift(record);
+
+      setSavedProjects(list);
+      el.currentProjectLabel.textContent = `Tersimpan: ${record.appName} (${record.updatedAt})`;
+      return record;
+    }
+
+    function loadProjectIntoEditor(proj) {
+      state.projectId = proj.id;
+      state.files = { ...(proj.files || { 'index.html': DEFAULT_HTML }) };
+      state.activeFile = state.files['index.html'] !== undefined ? 'index.html' : Object.keys(state.files)[0];
+      state.permissions = [...new Set([...(Array.isArray(proj.permissions) ? proj.permissions : []), ...DEFAULT_PERMISSIONS])];
+      state.selectedPerms = Array.isArray(proj.selectedPerms) ? [...proj.selectedPerms] : ['android.permission.INTERNET'];
+      state.logoDataUrl = proj.logoDataUrl || '';
+      state.logoName = proj.logoName || '';
+
+      el.appName.value = proj.appName || 'Aplikasi HTML Ku';
+      el.packageName.value = proj.packageName || 'com.contoh.aplikasihtml';
+      el.versionName.value = proj.versionName || '1.0';
+      el.versionCode.value = proj.versionCode || '1';
+      el.codeEditor.value = state.files[state.activeFile] || '';
+      el.tabHtmlBtn.textContent = `assets/www/${state.activeFile}`;
+      el.activeFileLabel.textContent = `Mengedit: ${state.activeFile}`;
+
+      if (state.logoDataUrl) {
+        el.logoPreviewImg.src = state.logoDataUrl;
+        el.logoFileName.textContent = state.logoName || 'logo.png';
+        el.logoPreviewWrap.classList.remove('hidden');
+        el.logoPreviewWrap.classList.add('flex');
+      } else {
+        el.logoPreviewWrap.classList.add('hidden');
+        el.logoPreviewWrap.classList.remove('flex');
+      }
+
+      renderPermissions();
+      renderFileList();
+      renderManifest();
+      updatePreview();
+      el.currentProjectLabel.textContent = `Memuat: ${proj.appName}`;
+      el.projectsModal.classList.add('hidden');
+      el.projectsModal.classList.remove('flex');
+    }
+
+    function renderProjectsModal() {
+      const list = getSavedProjects();
+      el.projectsGrid.innerHTML = '';
+
+      if (!list.length) {
+        el.projectsGrid.innerHTML = '<div class="project-empty">Belum ada proyek tersimpan.</div>';
+        return;
+      }
+
+      list.forEach(proj => {
+        const card = document.createElement('div');
+        card.className = `project-card ${proj.id === state.projectId ? 'active' : ''}`;
+
+        const topRow = document.createElement('div');
+        topRow.className = 'project-top';
+        topRow.addEventListener('click', () => loadProjectIntoEditor(proj));
+
+        const logoBox = document.createElement('div');
+        logoBox.className = 'project-logo';
+        if (proj.logoDataUrl) {
+          const img = document.createElement('img');
+          img.src = proj.logoDataUrl;
+          img.alt = proj.appName;
+          img.className = 'w-full h-full object-cover rounded-[6px]';
+          logoBox.appendChild(img);
+        } else {
+          logoBox.textContent = (proj.appName || 'A').charAt(0).toUpperCase();
+        }
+
+        const meta = document.createElement('div');
+        meta.className = 'project-meta';
+        meta.innerHTML = `
+          <b>${escapeXml(proj.appName)}</b>
+          <small>Versi: ${escapeXml(proj.versionName || '1.0')} (Code ${escapeXml(String(proj.versionCode || '1'))})</small>
+          <small>${escapeXml(proj.packageName)}</small>
+        `;
+
+        topRow.appendChild(logoBox);
+        topRow.appendChild(meta);
+
+        const actions = document.createElement('div');
+        actions.className = 'project-actions';
+
+        const downloadBtn = document.createElement('button');
+        downloadBtn.type = 'button';
+        downloadBtn.className = 'btn-download-apk';
+        downloadBtn.textContent = 'Download';
+        downloadBtn.addEventListener('click', async e => {
+          e.stopPropagation();
+          const prevLabel = downloadBtn.textContent;
+          downloadBtn.disabled = true;
+          downloadBtn.textContent = 'Menandatangani...';
+          try {
+            await downloadProjectApk(proj);
+          } catch (err) {
+            alert('Gagal membuat APK: ' + (err && err.message ? err.message : err));
+          } finally {
+            downloadBtn.disabled = false;
+            downloadBtn.textContent = prevLabel;
+          }
+        });
+
+        const subRow = document.createElement('div');
+        subRow.className = 'project-sub-actions';
+
+        const loadBtn = document.createElement('button');
+        loadBtn.type = 'button';
+        loadBtn.className = 'project-load';
+        loadBtn.textContent = 'Buka di Editor';
+        loadBtn.addEventListener('click', e => {
+          e.stopPropagation();
+          loadProjectIntoEditor(proj);
+        });
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'project-del';
+        delBtn.textContent = 'Hapus';
+        delBtn.addEventListener('click', e => {
+          e.stopPropagation();
+          const next = getSavedProjects().filter(x => x.id !== proj.id);
+          setSavedProjects(next);
+          if (state.projectId === proj.id) state.projectId = null;
+          renderProjectsModal();
+        });
+
+        subRow.appendChild(loadBtn);
+        subRow.appendChild(delBtn);
+
+        actions.appendChild(downloadBtn);
+        actions.appendChild(subRow);
+
+        card.appendChild(topRow);
+        card.appendChild(actions);
+        el.projectsGrid.appendChild(card);
+      });
+    }
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const tab = btn.dataset.tab;
+        document.querySelectorAll('.tab-btn').forEach(b => {
+          b.classList.remove('text-emerald-400', 'bg-slate-900');
+          b.classList.add('text-slate-400');
+        });
+        btn.classList.add('text-emerald-400', 'bg-slate-900');
+        btn.classList.remove('text-slate-400');
+
+        document.getElementById('panel-html').classList.toggle('hidden', tab !== 'html');
+        document.getElementById('panel-manifest').classList.toggle('hidden', tab !== 'manifest');
+        if (tab === 'manifest') renderManifest();
+      });
+    });
+
+    el.btnBuildDirect.addEventListener('click', finishBuildAndOpenProjects);
+    el.btnDownloadZip.addEventListener('click', downloadZipProject);
+
+    el.btnProjects.addEventListener('click', () => {
+      el.buildReadyNotice.textContent = 'Pilih tombol Download di bawah proyek untuk mengunduh file .apk';
+      renderProjectsModal();
+      el.projectsModal.classList.remove('hidden');
+      el.projectsModal.classList.add('flex');
+    });
+
+    el.btnCloseProjectsModal.addEventListener('click', () => {
+      el.projectsModal.classList.add('hidden');
+      el.projectsModal.classList.remove('flex');
+    });
+
+    el.btnNewProject.addEventListener('click', () => {
+      state.projectId = null;
+      state.files = { 'index.html': DEFAULT_HTML };
+      state.activeFile = 'index.html';
+      state.selectedPerms = ['android.permission.INTERNET', 'android.permission.ACCESS_NETWORK_STATE'];
+      state.logoDataUrl = '';
+      state.logoName = '';
+
+      el.appName.value = 'Aplikasi HTML Ku';
+      el.packageName.value = 'com.contoh.aplikasihtml';
+      el.versionName.value = '1.0';
+      el.versionCode.value = '1';
+      el.codeEditor.value = DEFAULT_HTML;
+      el.logoPreviewWrap.classList.add('hidden');
+      el.logoPreviewWrap.classList.remove('flex');
+      el.tabHtmlBtn.textContent = 'assets/www/index.html';
+      el.activeFileLabel.textContent = 'Mengedit: index.html';
+      el.currentProjectLabel.textContent = 'Proyek baru (belum disimpan)';
+
+      renderPermissions();
+      renderFileList();
+      renderManifest();
+      updatePreview();
+      el.projectsModal.classList.add('hidden');
+      el.projectsModal.classList.remove('flex');
+    });
+
+    el.btnAddPerm.addEventListener('click', () => {
+      const val = (el.customPermInput.value || '').trim();
+      if (!val) return;
+      if (!state.permissions.includes(val)) state.permissions.unshift(val);
+      if (!state.selectedPerms.includes(val)) state.selectedPerms.push(val);
+      el.customPermInput.value = '';
+      renderPermissions();
+      renderManifest();
+      saveCurrentProjectQuiet();
+    });
+
+    el.btnSelectAllPerms.addEventListener('click', () => {
+      state.selectedPerms = [...state.permissions];
+      renderPermissions();
+      renderManifest();
+      saveCurrentProjectQuiet();
+    });
+
+    el.btnClearPerms.addEventListener('click', () => {
+      state.selectedPerms = [];
+      renderPermissions();
+      renderManifest();
+      saveCurrentProjectQuiet();
+    });
+
+    el.permSearch.addEventListener('input', renderPermissions);
+
+    el.btnAddFile.addEventListener('click', () => {
+      const clean = (el.newFilePath.value || '').trim().replace(/^\/+/, '');
+      if (!clean) return;
+      if (!state.files[clean]) {
+        state.files[clean] = clean.endsWith('.css')
+          ? '/* CSS tambahan */\nbody { font-family: sans-serif; }\n'
+          : clean.endsWith('.js')
+          ? '// JS tambahan\nconsole.log("Siap");\n'
+          : '';
+      }
+      el.newFilePath.value = '';
+      renderFileList();
+      saveCurrentProjectQuiet();
+    });
+
+    el.logoInput.addEventListener('change', e => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        state.logoDataUrl = String(reader.result || '');
+        state.logoName = file.name;
+        el.logoPreviewImg.src = state.logoDataUrl;
+        el.logoFileName.textContent = file.name;
+        el.logoPreviewWrap.classList.remove('hidden');
+        el.logoPreviewWrap.classList.add('flex');
+        saveCurrentProjectQuiet();
+      };
+      reader.readAsDataURL(file);
+    });
+
+    [el.appName, el.packageName, el.versionName, el.versionCode].forEach(input => {
+      input.addEventListener('input', () => {
+        renderManifest();
+        saveCurrentProjectQuiet();
+      });
+    });
+
+    let previewTimer = null;
+    el.codeEditor.addEventListener('input', () => {
+      state.files[state.activeFile] = el.codeEditor.value;
+      clearTimeout(previewTimer);
+      previewTimer = setTimeout(() => {
+        updatePreview();
+        saveCurrentProjectQuiet();
+      }, 250);
+    });
+
+    el.btnRefreshPreview.addEventListener('click', updatePreview);
+
+    el.codeEditor.value = DEFAULT_HTML;
+    el.projectCount.textContent = String(getSavedProjects().length);
+    renderPermissions();
+    renderFileList();
+    renderManifest();
+    updatePreview();
+  </script>
+  <script>
+/* === PERBAIKAN APK: manifest biner (AXML), classes.dex, resources.arsc, tanda tangan v1 SHA-256 === */
+const SHELL_ACTIVITY = 'com.htmlapk.shell.MainActivity';
+const SHELL_DEX_B64 = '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SAAAABoAGABjAAAAGgAUAGcAAAAaABMAaAAAABoAGQBpAAAAGgAcAG0AAAAaACAAbgAAABoAIABxAAAAGwAhAAMAAAAbACgAUgAAABsAEABWAAAAGwAQAFgAAAAbAAEAZAAAABsAKABmAAAAHAAgAAMAAAAcABMATAAAABwAJgCCAAAAHgATAAMAAAAfACwAUAAAAB8AKwBRAAAAHwAAAGAAAAAYAAAAAQAAAB4AAAAAAAAA/////5QRAACQFgAAAAAAABkAAAABAAAAFAAAAAAAAAD/////AAAAAKQWAAAAAAAAGgAAAAEAAAACAAAAAAAAAP////8AAAAAtBYAAAAAAAAAAAQuYXBrAAEvAAY8aW5pdD4ACkFyc3N5VG9vbHMACERvd25sb2FkAA1IdG1sQXBrQnJpZGdlAAFJAAJJTAABSgAISkxMWkxMSloAAUwAAkxJAANMSUwAAkxKAAJMTAADTExJAANMTEwABExMTEwAFkxhbmRyb2lkL2FwcC9BY3Rpdml0eTsAHUxhbmRyb2lkL2FwcC9Eb3dubG9hZE1hbmFnZXI7ABlMYW5kcm9pZC9jb250ZW50L0NvbnRleHQ7ABhMYW5kcm9pZC9jb250ZW50L0ludGVudDsAIExhbmRyb2lkL2NvbnRlbnQvcG0vUGFja2FnZUluZm87ACNMYW5kcm9pZC9jb250ZW50L3BtL1BhY2thZ2VNYW5hZ2VyOwARTGFuZHJvaWQvbmV0L1VyaTsAGkxhbmRyb2lkL29zL0J1aWxkJFZFUlNJT047ABNMYW5kcm9pZC9vcy9CdW5kbGU7ABhMYW5kcm9pZC9vcy9FbnZpcm9ubWVudDsAKExhbmRyb2lkL29zL1N0cmljdE1vZGUkVm1Qb2xpY3kkQnVpbGRlcjsAIExhbmRyb2lkL29zL1N0cmljdE1vZGUkVm1Qb2xpY3k7ABdMYW5kcm9pZC9vcy9TdHJpY3RNb2RlOwAVTGFuZHJvaWQvdXRpbC9CYXNlNjQ7ABNMYW5kcm9pZC92aWV3L1ZpZXc7ACRMYW5kcm9pZC93ZWJraXQvSmF2YXNjcmlwdEludGVyZmFjZTsAHkxhbmRyb2lkL3dlYmtpdC9WYWx1ZUNhbGxiYWNrOwAyTGFuZHJvaWQvd2Via2l0L1dlYkNocm9tZUNsaWVudCRGaWxlQ2hvb3NlclBhcmFtczsAIExhbmRyb2lkL3dlYmtpdC9XZWJDaHJvbWVDbGllbnQ7ABxMYW5kcm9pZC93ZWJraXQvV2ViU2V0dGluZ3M7ABhMYW5kcm9pZC93ZWJraXQvV2ViVmlldzsAHkxhbmRyb2lkL3dlYmtpdC9XZWJWaWV3Q2xpZW50OwAaTGNvbS9odG1sYXBrL3NoZWxsL0JyaWRnZTsAGkxjb20vaHRtbGFway9zaGVsbC9DaHJvbWU7ACBMY29tL2h0bWxhcGsvc2hlbGwvTWFpbkFjdGl2aXR5OwAOTGphdmEvaW8vRmlsZTsAGkxqYXZhL2lvL0ZpbGVPdXRwdXRTdHJlYW07ABVMamF2YS9sYW5nL0V4Y2VwdGlvbjsAEkxqYXZhL2xhbmcvT2JqZWN0OwASTGphdmEvbGFuZy9TdHJpbmc7AAdTREtfSU5UAAFWAARWSUlMAAJWTAADVkxJAANWTEwAAlZaAAFaAAJaSQACWkwABFpMTEwAAltCABJbTGFuZHJvaWQvbmV0L1VyaTsAE1tMamF2YS9sYW5nL1N0cmluZzsAA2FjdAAUYWRkQ29tcGxldGVkRG93bmxvYWQACGFkZEZsYWdzABZhZGRKYXZhc2NyaXB0SW50ZXJmYWNlABphbmRyb2lkLmludGVudC5hY3Rpb24uVklFVwAkYW5kcm9pZC5pbnRlbnQuYWN0aW9uLlZJRVdfRE9XTkxPQURTACphbmRyb2lkLnBlcm1pc3Npb24uTUFOQUdFX0VYVEVSTkFMX1NUT1JBR0UAN2FuZHJvaWQuc2V0dGluZ3MuTUFOQUdFX0FQUF9BTExfRklMRVNfQUNDRVNTX1BFUk1JU1NJT04AJ2FwcGxpY2F0aW9uL3ZuZC5hbmRyb2lkLnBhY2thZ2UtYXJjaGl2ZQAIYXNrUGVybXMABWJ1aWxkAAljYW5Hb0JhY2sAAmNiAAVjbG9zZQAMY3JlYXRlSW50ZW50AAZkZWNvZGUACGRvd25sb2FkAAhlbmRzV2l0aAAGZXF1YWxzAAZleGlzdHMAJGZpbGU6Ly8vYW5kcm9pZF9hc3NldC93d3cvaW5kZXguaHRtbAAIZnJvbUZpbGUACWZyb21QYXJ0cwAPZ2V0QWJzb2x1dGVQYXRoACFnZXRFeHRlcm5hbFN0b3JhZ2VQdWJsaWNEaXJlY3RvcnkAB2dldE5hbWUADmdldFBhY2thZ2VJbmZvABFnZXRQYWNrYWdlTWFuYWdlcgAOZ2V0UGFja2FnZU5hbWUAC2dldFNldHRpbmdzABBnZXRTeXN0ZW1TZXJ2aWNlABdnZXRVcmlGb3JEb3dubG9hZGVkRmlsZQAGZ29CYWNrAAdpbmRleE9mABhpc0V4dGVybmFsU3RvcmFnZU1hbmFnZXIAB2xhc3RVcmkABmxhdW5jaAAGbGVuZ3RoAAdsb2FkVXJsAAZta2RpcnMAEG9uQWN0aXZpdHlSZXN1bHQADW9uQmFja1ByZXNzZWQACG9uQ3JlYXRlAA5vblJlY2VpdmVWYWx1ZQARb25TaG93RmlsZUNob29zZXIABG9wZW4AC29wZW5DaG9vc2VyAAlvcGVuU2F2ZWQAB3BhY2thZ2UAC3BhcnNlUmVzdWx0AAZyZW9wZW4AEnJlcXVlc3RQZXJtaXNzaW9ucwAUcmVxdWVzdFdpbmRvd0ZlYXR1cmUAFHJlcXVlc3RlZFBlcm1pc3Npb25zAARzYXZlABJzZXRBbGxvd0ZpbGVBY2Nlc3MADnNldENvbnRlbnRWaWV3AAdzZXREYXRhAA5zZXREYXRhQW5kVHlwZQAUc2V0RG9tU3RvcmFnZUVuYWJsZWQAFHNldEphdmFTY3JpcHRFbmFibGVkAAtzZXRWbVBvbGljeQASc2V0V2ViQ2hyb21lQ2xpZW50ABBzZXRXZWJWaWV3Q2xpZW50AA1zdGFydEFjdGl2aXR5ABZzdGFydEFjdGl2aXR5Rm9yUmVzdWx0AAN3ZWIABXdyaXRlAAAAAgAAAB8AAAABAAAAFwAAAAEAAAAeAAAAAwAAAB8AHwAfAAAAAQAAAAoAAAACAAAAHgAfAAEAAAAQAAAAAgAAACQAAAABAAAAHwAAAAEAAAAUAAAAAQAAABoAAAACAAAAAAAFAAEAAAAFAAAAAwAAABYAEgATAAAABwAAAB8AHwAhAB8AHwABACEAAAABAAAAIgAAAAEAAAAAAAAAAQAAAAEAAAABAAAABAAAAAIAAAAIAB8AAQAAAA0AAAACAAAAGwAfAAEAAAAbAAAAAgAAABIAEwADAAAAAAAAAAUAAAABAAAAIQAAAAIAAAAFAAAAAgAAAB8AHwABAAAACAABEQAAAAAAAAAAAAAAAAEAAAB+EQAAAAAAAAAAAAACAAAAAAAAACwAAACMEQAALQAAAIwRAAACAAIAAQAAAAAAAAAGAAAAcBBCAAAAWwECAA4ACAACAAMAAQAAAAAAOQAAABoAAgBuIEUABwAKADsAMAAaAAEAbiBDAAcACgA4ACgAGgAFAHEQFQAAAAwAIgEbABoCBABwMDkAAQIiAhsAcDA5ABIHbhA6AAIACgA4ABAAVGMCAG4gOAAjAG4QOwACAAwEEQQNABoAAAARABoAAAARAAAAAAAAADEAAQABAR0yCgADAAMAAQAAAAAARwAAABoAAgBuIEUACAAKADsAPgAaAAEAbiBDAAgACgA4ADYAEgBxIBoACQAMARoCBQBxEBUAAgAMAiIFGwAaBgQAcDA5ACUGB1JuED4AAgAiAxsAcDA5ACMIIgQcAHAgPwA0AG4gQQAUAG4QQAAEAG4QOwADAAwGVHUCAG4gNwA1ABEGDQAaAAAAEQAaAAAAEQAAAAAAAAA/AAEAAQEdQAIAAgABAAAAAAAAAAYAAABwEB4AAABbAQMADgAGAAQAAwAAAAAAAAAHAAAAVCADAG4wNgBABRIQDwAAAAEAAQABAAAAAAAAAAQAAABwEAAAAAAOAAgAAQADAAEAAAAAAE4AAABgAwEAEwQXADRDRwBuEAsABwAMAG4QDAAHAAwBEwIAEG4wEgAQAgwAVAAAADgANQASEm4wBAAHAhMEHgA0Qy0AcQAWAAAACgM5AycAEgMhBDVDIwBGBQADGgZFAG4gRABWAAoFOQUFANgDAwEo8iIDBQAaBEYAcCAOAEMAGgRvABIFcTAUABQFDARuIBAAQwBuIAcANwAOAA0ADgAAAAAASwABAAEBHUwFAAIAAwACAAAAAAApAAAAIgAFABoBQwBwIA4AEAAaAkcAbjARAEACFAEBAAAQbiAPABAAbiAHAAMADgANACIABQAaAUQAcCAOABAAFQEAEG4gDwAQAG4gBwADAA4ADQAOAAAAAAAAABUAAQAXAAAADwAEAAIBHRYBHScABgAEAAQAAAAAAAAAFwAAABMAZAAzAxEAVCAEADgADABxIB0AVAAMAXIgGwAQABIAWyAEAA4Ab0ABADJUDgAAAAMAAQABAAAAAAAAABAAAABUIAYAbhAkAAAACgE4AQYAbhAmAAAADgBvEAIAAgAOAAYAAgADAAAAAAAAAEEAAABvIAMAVAASEG4gBQAEACIBFgBwICIAQQBbQQYAbhAlAAEADAJuICEAAgBuICAAAgBuIB8AAgAiAhcAcBAqAAIAbiApACEAIgIZAHAgLgBCAG4gKAAhACICGABwICsAQgAaAwYAbjAjACEDGgJTAG4gJwAhAG4gBgAUAHAQMQAEAA4AAAAGAAMAAwAAAAAAAAAUAAAAVDAEADgABgASAXIgGwAQAFs0BABuEBwABQAMABMBZABuMAgAAwEOAA4AAgAJAAEAAAAAAD0AAAAiAAwAcBAXAAAAbhAYAAAADABxEBkAAABxEBMADQAMCxoATwBuIA0ADAAMAB8AAwAHCW4QPAANAAwBBxISExoERwBuEDsADQAMBW4QPQANAAsGEhh0CQkAAAALAG4wCgAJAQwKOAoDAAerKAINAFvLBQBuIDIAvAAOAAAAEAAAACUAAQABAR02BAACAAIAAAAAAAAADAAAAFQgBQA5AAYAcRATAAMADABuIDIAAgAOAAABAQICAiuBgAS0IywB0CMBAeAkAAEBAQMCLoGABIwmLwGoJgADAgcEAgECAQIwgYAEyCYBAuAmMgGYKAEElCkBAdQpAQSEKgEBmCsBAdArAQHoLA8AAAAAAAAAAQAAAAAAAAABAAAAgwAAAHAAAAACAAAAJQAAAHwCAAADAAAALwAAABADAAAEAAAABwAAAEQFAAAFAAAARgAAAHwFAAAGAAAAAwAAAKwHAAACIAAAgwAAAAwIAAABEAAAHQAAAIAQAAAEIAAAAQAAAH4RAAADEAAAAwAAAIQRAAAGIAAAAQAAAJQRAAABIAAADgAAALQRAAAAIAAAAwAAAJAWAAAAEAAAAQAAAOQWAAA=';
+const KEY_STORE = 'html_to_apk_signing_key_v1';
+const ATTR_IDS = { label: 0x01010001, icon: 0x01010002, name: 0x01010003, exported: 0x01010010,
+  configChanges: 0x0101001f, minSdkVersion: 0x0101020c, versionCode: 0x0101021b, versionName: 0x0101021c,
+  targetSdkVersion: 0x01010270, usesCleartextTraffic: 0x010104ec };
+
+function w16(a, n) { a.push(n & 255, (n >> 8) & 255); }
+function w32(a, n) { a.push(n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255); }
+
+function stringPoolChunk(strs) {
+  const data = [], offs = [];
+  strs.forEach(s => {
+    offs.push(data.length); w16(data, s.length);
+    for (let i = 0; i < s.length; i++) w16(data, s.charCodeAt(i));
+    w16(data, 0);
+  });
+  while (data.length % 4) data.push(0);
+  const head = 28 + 4 * strs.length, out = [];
+  w16(out, 1); w16(out, 28); w32(out, head + data.length); w32(out, strs.length);
+  w32(out, 0); w32(out, 0); w32(out, head); w32(out, 0);
+  offs.forEach(o => w32(out, o));
+  return out.concat(data);
+}
+
+function buildBinaryManifest(p) {
+  const ids = Object.entries(ATTR_IDS).sort((a, b) => a[1] - b[1]);
+  const strs = ids.map(e => e[0]);
+  const S = s => { let i = strs.indexOf(s); if (i < 0) { i = strs.length; strs.push(s); } return i; };
+  const NS = S('http://schemas.android.com/apk/res/android'), PFX = S('android');
+  const body = []; let line = 1;
+  const node = (type, size, extra) => {
+    w16(body, type); w16(body, 16); w32(body, size); w32(body, line++); w32(body, -1);
+    extra.forEach(x => w32(body, x));
+  };
+  const walk = (tag, attrs, kids) => {
+    const a = attrs.map(([n, t, v]) => ({ n, t, v, id: ATTR_IDS[n] || 0 })).sort((x, y) => x.id - y.id);
+    node(0x102, 36 + 20 * a.length, [-1, S(tag)]);
+    w16(body, 20); w16(body, 20); w16(body, a.length); w16(body, 0); w16(body, 0); w16(body, 0);
+    a.forEach(x => {
+      w32(body, x.id ? NS : -1); w32(body, S(x.n));
+      if (x.t === 's') { const i = S(String(x.v)); w32(body, i); w16(body, 8); body.push(0, 3); w32(body, i); }
+      else { w32(body, -1); w16(body, 8); body.push(0, x.t); w32(body, x.v); }
+    });
+    kids.forEach(k => walk(k[0], k[1], k[2]));
+    node(0x103, 24, [-1, S(tag)]);
+  };
+  node(0x100, 24, [PFX, NS]);
+  const perms = (p.selectedPerms || []).map(x => ['uses-permission', [['name', 's', x]], []]);
+  walk('manifest', [['package', 's', p.packageName], ['versionCode', 0x10, p.vCode], ['versionName', 's', p.versionName]], [
+    ['uses-sdk', [['minSdkVersion', 0x10, 21], ['targetSdkVersion', 0x10, 28]], []],
+    ...perms,
+    ['application', [['label', 's', p.appName], ...(p.hasIcon ? [['icon', 1, 0x7f010000]] : []),
+        ['usesCleartextTraffic', 0x12, -1]], [
+      ['activity', [['name', 's', SHELL_ACTIVITY], ['exported', 0x12, -1], ['configChanges', 0x11, 0xCA0]], [
+        ['intent-filter', [], [
+          ['action', [['name', 's', 'android.intent.action.MAIN']], []],
+          ['category', [['name', 's', 'android.intent.category.LAUNCHER']], []]]]]]]]]);
+  node(0x101, 24, [PFX, NS]);
+  const pool = stringPoolChunk(strs), rm = [];
+  w16(rm, 0x180); w16(rm, 8); w32(rm, 8 + 4 * ids.length); ids.forEach(e => w32(rm, e[1]));
+  const out = []; w16(out, 3); w16(out, 8); w32(out, 8 + pool.length + rm.length + body.length);
+  return new Uint8Array(out.concat(pool, rm, body));
+}
+
+function buildResourcesArsc(pkgName, iconPath) {
+  const gp = stringPoolChunk([iconPath]), ts = stringPoolChunk(['mipmap']), ks = stringPoolChunk(['ic_launcher']);
+  const spec = []; w16(spec, 0x202); w16(spec, 16); w32(spec, 20); spec.push(1, 0); w16(spec, 0); w32(spec, 1); w32(spec, 0);
+  const ty = []; w16(ty, 0x201); w16(ty, 84); w32(ty, 104); ty.push(1, 0); w16(ty, 0); w32(ty, 1); w32(ty, 88);
+  w32(ty, 64); for (let i = 0; i < 60; i++) ty.push(0);
+  w32(ty, 0); w16(ty, 8); w16(ty, 0); w32(ty, 0); w16(ty, 8); ty.push(0, 3); w32(ty, 0);
+  const pk = []; w16(pk, 0x200); w16(pk, 288);
+  w32(pk, 288 + ts.length + ks.length + spec.length + ty.length); w32(pk, 0x7f);
+  const nm = String(pkgName).slice(0, 127);
+  for (let i = 0; i < 128; i++) w16(pk, i < nm.length ? nm.charCodeAt(i) : 0);
+  w32(pk, 288); w32(pk, 1); w32(pk, 288 + ts.length); w32(pk, 1); w32(pk, 0);
+  const rest = pk.concat(ts, ks, spec, ty), t = [];
+  w16(t, 2); w16(t, 12); w32(t, 12 + gp.length + rest.length); w32(t, 1);
+  return new Uint8Array(t.concat(gp, rest));
+}
+
+function digestB64(bytes) {
+  const md = forge.md.sha256.create(); let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  md.update(bin, 'raw');
+  return forge.util.encode64(md.digest().getBytes());
+}
+function mfWrap(l) {
+  let o = '', first = true;
+  while (l.length > (first ? 70 : 69)) { const n = first ? 70 : 69; o += (first ? '' : ' ') + l.slice(0, n) + '\r\n'; l = l.slice(n); first = false; }
+  return o + (first ? '' : ' ') + l + '\r\n';
+}
+
+function getSigningKey() {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY_STORE) || 'null');
+    if (s) return { key: forge.pki.privateKeyFromPem(s.key), cert: forge.pki.certificateFromPem(s.cert) };
+  } catch (e) {}
+  const keys = forge.pki.rsa.generateKeyPair({ bits: 2048, workers: -1 });
+  const cert = forge.pki.createCertificate();
+  cert.publicKey = keys.publicKey; cert.serialNumber = '01';
+  cert.validity.notBefore = new Date(Date.now() - 86400000);
+  cert.validity.notAfter = new Date(); cert.validity.notAfter.setFullYear(cert.validity.notAfter.getFullYear() + 30);
+  const attrs = [{ name: 'commonName', value: 'HTML to APK Builder' }];
+  cert.setSubject(attrs); cert.setIssuer(attrs); cert.sign(keys.privateKey, forge.md.sha256.create());
+  try { localStorage.setItem(KEY_STORE, JSON.stringify({ key: forge.pki.privateKeyToPem(keys.privateKey), cert: forge.pki.certificateToPem(cert) })); } catch (e) {}
+  return { key: keys.privateKey, cert };
+}
+
+async function logoToPngBytes(dataUrl, letter) {
+  const c = document.createElement('canvas'); c.width = c.height = 192;
+  const x = c.getContext('2d'); let ok = false;
+  if (dataUrl) { try { const img = new Image(); img.src = dataUrl; await img.decode(); x.drawImage(img, 0, 0, 192, 192); ok = true; } catch (e) {} }
+  if (!ok) {
+    x.fillStyle = '#7fcfdc'; x.fillRect(0, 0, 192, 192); x.fillStyle = '#1a1a1a';
+    x.font = 'bold 110px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(letter, 96, 102);
+  }
+  const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+async function createSignedApkPackageBlob(proj, pngOverride) {
+  const enc = new TextEncoder();
+  const png = pngOverride || await logoToPngBytes(proj.logoDataUrl, String(proj.appName || 'A').trim().charAt(0).toUpperCase() || 'A');
+  const pkg = (proj.packageName || 'com.contoh.aplikasihtml').trim();
+  const meta = { packageName: pkg, appName: proj.appName || 'Aplikasi HTML Ku',
+    versionName: proj.versionName || '1.0', vCode: parseInt(String(proj.versionCode).replace(/\D+/g, ''), 10) || 1,
+    selectedPerms: (() => {
+      const s = new Set(proj.selectedPerms || []);
+      if (Object.values(proj.files || {}).join('').includes('HtmlApkBridge'))
+        ['android.permission.REQUEST_INSTALL_PACKAGES', 'android.permission.WRITE_EXTERNAL_STORAGE'].forEach(x => s.add(x));
+      return [...s];
+    })(), hasIcon: true };
+
+  const entries = [
+    { path: 'AndroidManifest.xml', data: buildBinaryManifest(meta) },
+    { path: 'classes.dex', data: Uint8Array.from(atob(SHELL_DEX_B64), c => c.charCodeAt(0)) }
+  ];
+  entries.push({ path: 'res/mipmap-hdpi/ic_launcher.png', data: png });
+  entries.push({ path: 'resources.arsc', data: buildResourcesArsc(pkg, 'res/mipmap-hdpi/ic_launcher.png') });
+  Object.entries(proj.files || {}).forEach(([rel, content]) =>
+    entries.push({ path: 'assets/www/' + rel.replace(/^\/+/, ''), data: enc.encode(String(content ?? '')) }));
+
+  const sections = entries.map(e => mfWrap('Name: ' + e.path) + mfWrap('SHA-256-Digest: ' + digestB64(e.data)) + '\r\n');
+  const mfStr = 'Manifest-Version: 1.0\r\nCreated-By: 1.0 (Android)\r\n\r\n' + sections.join('');
+  let sfStr = 'Signature-Version: 1.0\r\nCreated-By: 1.0 (Android)\r\nSHA-256-Digest-Manifest: ' + digestB64(enc.encode(mfStr)) + '\r\n\r\n';
+  entries.forEach((e, i) => { sfStr += mfWrap('Name: ' + e.path) + mfWrap('SHA-256-Digest: ' + digestB64(enc.encode(sections[i]))) + '\r\n'; });
+
+  const { key, cert } = getSigningKey();
+  const p7 = forge.pkcs7.createSignedData();
+  p7.content = forge.util.createBuffer(sfStr, 'raw');
+  p7.addCertificate(cert);
+  p7.addSigner({ key, certificate: cert, digestAlgorithm: forge.pki.oids.sha256,
+    authenticatedAttributes: [
+      { type: forge.pki.oids.contentType, value: forge.pki.oids.data },
+      { type: forge.pki.oids.messageDigest },
+      { type: forge.pki.oids.signingTime, value: new Date() }] });
+  p7.sign({ detached: true });
+  const der = forge.asn1.toDer(p7.toAsn1()).getBytes();
+  const rsa = Uint8Array.from(der, c => c.charCodeAt(0));
+
+  const zip = new JSZip(); const opt = { createFolders: false };
+  entries.forEach(e => zip.file(e.path, e.data, opt));
+  zip.file('META-INF/MANIFEST.MF', enc.encode(mfStr), opt);
+  zip.file('META-INF/CERT.SF', enc.encode(sfStr), opt);
+  zip.file('META-INF/CERT.RSA', rsa, opt);
+  const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+  return new Blob([blob], { type: 'application/vnd.android.package-archive' });
+}
+
+    /* === Dialog setelah unduh: tombol Buka / Pasang APK === */
+    let lastApkUrl = null;
+    function showApkReady(url, name, savedPath, b64) {
+      const old = document.getElementById('apkReady'); if (old) old.remove();
+      const bridge = window.HtmlApkBridge;
+      const o = document.createElement('div'); o.id = 'apkReady';
+      o.style.cssText = 'position:fixed;inset:0;z-index:60;background:rgba(26,26,26,.55);display:flex;align-items:center;justify-content:center;padding:16px';
+      const failed = bridge && !savedPath;
+      const steps = bridge
+        ? (failed
+          ? '<li>Gagal menyimpan. Aktifkan izin <b>WRITE_EXTERNAL_STORAGE</b> atau <b>MANAGE_EXTERNAL_STORAGE</b> lalu buat ulang aplikasi ini.</li>'
+          : '<li>Pemasang Android akan terbuka otomatis. Ketuk <b>Install</b>.</li><li>Jika diminta, aktifkan <b>Izinkan dari sumber ini</b>, lalu ketuk <b>Install</b>.</li><li>Jika tidak terbuka, buka <b>File &gt; Download &gt; ArssyTools</b> dan ketuk file APK-nya.</li>')
+        : '<li>Ketuk <b>Buka</b> pada notifikasi atau bilah "Download selesai".</li><li>Jika diminta, aktifkan <b>Izinkan dari sumber ini</b>, lalu kembali dan ketuk <b>Install</b>.</li><li>Atau buka aplikasi <b>File / Unduhan</b> dan ketuk file APK-nya.</li>';
+      o.innerHTML = '<div style="background:#fff;border:2px solid #1a1a1a;border-radius:8px;box-shadow:8px 8px 0 #1a1a1a;padding:20px;max-width:420px;width:100%;color:#1a1a1a;font-size:13px;line-height:1.55">'
+        + '<h3 style="font-family:Comfortaa,sans-serif;font-weight:700;font-size:16px;margin:0 0 8px">' + (failed ? 'APK gagal disimpan' : 'APK sudah diunduh') + '</h3>'
+        + '<p id="apkReadyName" style="word-break:break-all;font-weight:700;margin:0 0 10px"></p>'
+        + (failed ? '' : '<a id="apkOpenLink" href="#" style="display:block;text-align:center;background:#7fcfdc;border:2px solid #1a1a1a;border-radius:6px;box-shadow:3px 3px 0 #1a1a1a;padding:10px;font-weight:700;text-decoration:none;color:#1a1a1a;margin-bottom:12px">Buka / Pasang APK</a>')
+        + '<ol style="margin:0 0 12px 18px;padding:0;list-style:decimal">' + steps + '</ol>'
+        + '<button id="apkReadyClose" type="button" style="width:100%;background:#fff;border:2px solid #1a1a1a;border-radius:6px;box-shadow:3px 3px 0 #1a1a1a;padding:8px;font-weight:700;cursor:pointer">Tutup</button></div>';
+      document.body.appendChild(o);
+      document.getElementById('apkReadyName').textContent = bridge && savedPath ? savedPath : name;
+      const a = document.getElementById('apkOpenLink');
+      if (a) {
+        if (bridge) a.addEventListener('click', e => { e.preventDefault(); let r = ''; try { r = bridge.open(name); } catch (err) {} if (!r) bridge.save(name, b64); });
+        else { a.href = url; a.download = name; }
+      }
+      document.getElementById('apkReadyClose').addEventListener('click', () => o.remove());
+    }
+
+    async function downloadProjectApk(proj) {
+      const apkFilename = `${sanitizeFilename(proj.appName)}-v${sanitizeFilename(proj.versionName || '1.0')}.apk`;
+      const blob = await createSignedApkPackageBlob(proj);
+      if (window.HtmlApkBridge) {
+        const b64 = await new Promise((res, rej) => {
+          const r = new FileReader();
+          r.onload = () => res(String(r.result).split(',')[1]);
+          r.onerror = rej;
+          r.readAsDataURL(blob);
+        });
+        let saved = '';
+        try { saved = window.HtmlApkBridge.save(apkFilename, b64) || ''; } catch (e) { saved = ''; }
+        showApkReady(null, apkFilename, saved, b64);
+        return;
+      }
+      if (lastApkUrl) URL.revokeObjectURL(lastApkUrl);
+      lastApkUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = lastApkUrl; a.download = apkFilename; a.rel = 'noopener';
+      document.body.appendChild(a); a.click(); a.remove();
+      showApkReady(lastApkUrl, apkFilename);
+    }
+  </script>
+</body>
+</html>
