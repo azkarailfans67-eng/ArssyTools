@@ -1248,6 +1248,7 @@ async function createSignedApkPackageBlob(proj, pngOverride) {
 
     /* === AKUN LOKAL: username + password, proyek dienkripsi (AES-GCM) di perangkat === */
     const USERS_KEY = 'arssy_users_v1';
+    const SESSION_KEY = 'arssy_active_session_v1';
     const PBKDF2_ITER = 210000;
     const enc = new TextEncoder(), dec = new TextDecoder();
     const GOOGLE_CLIENT_ID = '38234129208-3dc1qvn1mh8kjhd8nah8v8e1tkvheunk.apps.googleusercontent.com'; // dari Google Cloud Console > Credentials > OAuth client ID (Web)
@@ -1355,6 +1356,50 @@ async function createSignedApkPackageBlob(proj, pngOverride) {
       return 'ok';
     }
 
+    async function saveActiveSession(payload) {
+      try {
+        localStorage.setItem(SESSION_KEY, JSON.stringify(payload));
+      } catch (e) {}
+    }
+
+    function clearActiveSession() {
+      try {
+        localStorage.removeItem(SESSION_KEY);
+      } catch (e) {}
+    }
+
+    async function restoreActiveSession() {
+      try {
+        const raw = localStorage.getItem(SESSION_KEY);
+        if (!raw) return false;
+        const sess = JSON.parse(raw);
+        if (!sess || typeof sess !== 'object') return false;
+
+        if (sess.type === 'local' && typeof sess.u === 'string' && sess.keyJwk) {
+          const rec = getUsers()['u:' + sess.u];
+          if (!rec) { clearActiveSession(); return false; }
+          const key = await crypto.subtle.importKey('jwk', sess.keyJwk, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+          memProjects = await openProjects(sess.u, key);
+          aesKey = key;
+          currentUser = sess.u;
+          currentLabel = sess.u;
+          return true;
+        }
+
+        if (sess.type === 'google' && typeof sess.cu === 'string' && sess.cu.startsWith('g:')) {
+          const list = await openPlain(sess.cu);
+          memProjects = list;
+          aesKey = null;
+          currentUser = sess.cu;
+          currentLabel = typeof sess.label === 'string' && sess.label ? sess.label : 'Google';
+          return true;
+        }
+      } catch (e) {
+        clearActiveSession();
+      }
+      return false;
+    }
+
     let gsiLoaded = null;
     const googleReady = () => /^https?:$/.test(location.protocol) && !window.HtmlApkBridge && !/^ISI_/.test(GOOGLE_CLIENT_ID);
     function loadGsi() {
@@ -1381,6 +1426,7 @@ async function createSignedApkPackageBlob(proj, pngOverride) {
       }
       memProjects = list; aesKey = null; currentUser = cu; currentLabel = c.email || c.name || 'Google';
       await sealProjects();
+      await saveActiveSession({ type: 'google', cu, label: currentLabel });
     }
     async function onGoogleCredential(resp) {
       try {
@@ -1425,6 +1471,7 @@ async function createSignedApkPackageBlob(proj, pngOverride) {
     }
     async function logout() {
       clearTimeout(saveTimer);
+      clearActiveSession();
       try { await sealProjects(); } catch (e) {}
       currentUser = null; aesKey = null; memProjects = []; currentLabel = '';
       try { if (window.google && google.accounts) google.accounts.id.disableAutoSelect(); } catch (e) {}
@@ -1497,9 +1544,18 @@ async function createSignedApkPackageBlob(proj, pngOverride) {
           if (mode === 'signup') {
             const r = await doSignup(u, p);
             if (r === 'exists') { authMsg('Username sudah dipakai.', true); btn.disabled = false; return; }
+            try {
+              const keyJwk = aesKey ? await crypto.subtle.exportKey('jwk', aesKey) : null;
+              await saveActiveSession({ type: 'local', u, keyJwk });
+            } catch (e) {}
             enterApp();
           } else if (await doLogin(u, p)) {
-            failCount = 0; enterApp();
+            failCount = 0;
+            try {
+              const keyJwk = aesKey ? await crypto.subtle.exportKey('jwk', aesKey) : null;
+              await saveActiveSession({ type: 'local', u, keyJwk });
+            } catch (e) {}
+            enterApp();
           } else {
             failCount++;
             if (failCount >= 5) { lockUntil = Date.now() + 30000; failCount = 0; }
@@ -1523,13 +1579,19 @@ async function createSignedApkPackageBlob(proj, pngOverride) {
       out.className = 'btn-anim text-sm px-4 py-2 rounded-lg cursor-pointer';
       out.addEventListener('click', logout);
       box.prepend(out); box.prepend(lab);
-      mountAuth();
       if (!(window.crypto && crypto.subtle)) {
+        mountAuth();
         document.getElementById('authBody').innerHTML = '';
         authMsg('Browser/aplikasi ini tidak mendukung enkripsi (WebCrypto). Buka lewat Chrome terbaru.', true);
         return;
       }
-      renderAuth('login');
+      restoreActiveSession().then(restored => {
+        if (restored) {
+          enterApp();
+        } else {
+          renderAuth('login');
+        }
+      });
     }
     startAuth();
   </script>
