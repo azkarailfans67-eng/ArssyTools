@@ -1245,6 +1245,293 @@ async function createSignedApkPackageBlob(proj, pngOverride) {
       document.body.appendChild(a); a.click(); a.remove();
       showApkReady(lastApkUrl, apkFilename);
     }
+
+    /* === AKUN LOKAL: username + password, proyek dienkripsi (AES-GCM) di perangkat === */
+    const USERS_KEY = 'arssy_users_v1';
+    const PBKDF2_ITER = 210000;
+    const enc = new TextEncoder(), dec = new TextDecoder();
+    const GOOGLE_CLIENT_ID = 'ISI_GOOGLE_CLIENT_ID.apps.googleusercontent.com'; // dari Google Cloud Console > Credentials > OAuth client ID (Web)
+    let currentLabel = '', currentUser = null, aesKey = null, memProjects = [], saveTimer = null, failCount = 0, lockUntil = 0;
+    const AUTH_BTN = 'display:block;width:100%;padding:10px;margin-top:10px;border:2px solid #1a1a1a;border-radius:6px;box-shadow:3px 3px 0 #1a1a1a;font-weight:700;font-family:inherit;font-size:13px;cursor:pointer;color:#1a1a1a;';
+    const AUTH_INPUT = 'width:100%;padding:9px;margin-top:8px;border:2px solid #1a1a1a;border-radius:6px;background:#fff;color:#1a1a1a;font-family:inherit;font-size:14px;box-sizing:border-box;';
+
+    const toB64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return btoa(s); };
+    const fromB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+    const sameBytes = (a, b) => { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i]; return d === 0; };
+    const getUsers = () => { try { const o = JSON.parse(localStorage.getItem(USERS_KEY) || '{}'); return (o && typeof o === 'object') ? o : {}; } catch { return {}; } };
+    const dataKey = u => STORAGE_KEY + ':u:' + u;
+    const errText = e => (e && e.message) ? e.message : String(e);
+    function setAccountLabel(t) { const l = document.getElementById('accountLabel'); if (l) l.textContent = t; }
+
+    async function deriveKeys(password, salt, iter) {
+      const base = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+      const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, base, 512));
+      const key = await crypto.subtle.importKey('raw', bits.slice(32), 'AES-GCM', false, ['encrypt', 'decrypt']);
+      return { verifier: bits.slice(0, 32), key };
+    }
+
+    function cleanProject(p) {
+      if (!p || typeof p !== 'object' || !/^proj_\d{10,16}$/.test(String(p.id))) return null;
+      const files = {};
+      if (p.files && typeof p.files === 'object') {
+        Object.entries(p.files).forEach(([k, v]) => {
+          if (typeof v === 'string' && k.length > 0 && k.length < 200 && !/\.\.|^\/|\\/.test(k)) files[k] = v;
+        });
+      }
+      if (typeof files['index.html'] !== 'string') files['index.html'] = '';
+      const str = (v, d, n) => (typeof v === 'string' && v.length ? v : d).slice(0, n);
+      const perms = a => Array.isArray(a) ? a.filter(x => typeof x === 'string' && x.length < 200).slice(0, 300) : [];
+      return {
+        id: String(p.id),
+        appName: str(p.appName, 'Aplikasi HTML Ku', 100),
+        packageName: str(p.packageName, 'com.contoh.aplikasihtml', 150),
+        versionName: str(p.versionName, '1.0', 30),
+        versionCode: String(p.versionCode || '1').replace(/\D+/g, '').slice(0, 9) || '1',
+        files,
+        permissions: perms(p.permissions),
+        selectedPerms: perms(p.selectedPerms),
+        logoDataUrl: (typeof p.logoDataUrl === 'string' && /^data:image\/(png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+\/=]+$/.test(p.logoDataUrl)) ? p.logoDataUrl : '',
+        logoName: str(p.logoName, '', 120),
+        updatedAt: str(p.updatedAt, '', 60)
+      };
+    }
+    const accountText = () => currentLabel + (aesKey ? ' · tersimpan terenkripsi di perangkat' : ' · tersimpan di perangkat');
+    async function sealProjects() {
+      if (!currentUser) return;
+      if (aesKey) {
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, aesKey, enc.encode(JSON.stringify(memProjects))));
+        localStorage.setItem(dataKey(currentUser), JSON.stringify({ iv: toB64(iv), ct: toB64(ct) }));
+      } else {
+        localStorage.setItem(dataKey(currentUser), JSON.stringify({ plain: memProjects }));
+      }
+      setAccountLabel(accountText());
+    }
+    async function openProjects(username, key) {
+      const raw = localStorage.getItem(dataKey(username));
+      if (!raw) return [];
+      const o = JSON.parse(raw);
+      const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(o.iv) }, key, fromB64(o.ct));
+      const arr = JSON.parse(dec.decode(pt));
+      return Array.isArray(arr) ? arr.map(cleanProject).filter(Boolean) : [];
+    }
+    async function openPlain(username) {
+      const raw = localStorage.getItem(dataKey(username));
+      if (!raw) return [];
+      const o = JSON.parse(raw);
+      return Array.isArray(o.plain) ? o.plain.map(cleanProject).filter(Boolean) : [];
+    }
+    function getSavedProjects() { return currentUser ? memProjects : []; }
+    function setSavedProjects(list) {
+      if (!currentUser) return;
+      memProjects = list;
+      el.projectCount.textContent = String(list.length);
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(sealProjects, 400);
+    }
+
+    async function doLogin(u, p) {
+      const rec = getUsers()['u:' + u];
+      const salt = rec ? fromB64(rec.salt) : crypto.getRandomValues(new Uint8Array(16));
+      const { verifier, key } = await deriveKeys(p, salt, rec ? rec.iter : PBKDF2_ITER);
+      if (!rec || !sameBytes(verifier, fromB64(rec.verifier))) return false;
+      memProjects = await openProjects(u, key);
+      aesKey = key; currentUser = u; currentLabel = u;
+      return true;
+    }
+    async function doSignup(u, p) {
+      const users = getUsers();
+      if (users['u:' + u]) return 'exists';
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const { verifier, key } = await deriveKeys(p, salt, PBKDF2_ITER);
+      users['u:' + u] = { salt: toB64(salt), iter: PBKDF2_ITER, verifier: toB64(verifier) };
+      localStorage.setItem(USERS_KEY, JSON.stringify(users));
+      let legacy = [];
+      if (Object.keys(users).length === 1) {
+        try { legacy = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]').map(cleanProject).filter(Boolean); } catch { legacy = []; }
+      }
+      memProjects = legacy; aesKey = key; currentUser = u; currentLabel = u;
+      await sealProjects();
+      return 'ok';
+    }
+
+    let gsiLoaded = null;
+    const googleReady = () => /^https?:$/.test(location.protocol) && !window.HtmlApkBridge && !/^ISI_/.test(GOOGLE_CLIENT_ID);
+    function loadGsi() {
+      if (gsiLoaded) return gsiLoaded;
+      gsiLoaded = new Promise((res, rej) => {
+        const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
+        s.onload = res; s.onerror = () => rej(new Error('gagal memuat Google'));
+        document.head.appendChild(s);
+      });
+      return gsiLoaded;
+    }
+    function parseJwt(tok) {
+      const p = String(tok).split('.');
+      if (p.length !== 3) throw new Error('token tidak valid');
+      const j = p[1].replace(/-/g, '+').replace(/_/g, '/');
+      return JSON.parse(dec.decode(Uint8Array.from(atob(j + '='.repeat((4 - j.length % 4) % 4)), c => c.charCodeAt(0))));
+    }
+    async function doGoogle(c) {
+      const cu = 'g:' + String(c.sub).replace(/[^0-9A-Za-z_-]/g, '');
+      let list = [];
+      try { list = await openPlain(cu); } catch { list = []; }
+      if (!list.length && Object.keys(getUsers()).length === 0 && !localStorage.getItem(dataKey(cu))) {
+        try { list = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]').map(cleanProject).filter(Boolean); } catch { list = []; }
+      }
+      memProjects = list; aesKey = null; currentUser = cu; currentLabel = c.email || c.name || 'Google';
+      await sealProjects();
+    }
+    async function onGoogleCredential(resp) {
+      try {
+        if (!resp || !resp.credential) throw new Error('kredensial kosong');
+        const c = parseJwt(resp.credential);
+        const okIss = c.iss === 'https://accounts.google.com' || c.iss === 'accounts.google.com';
+        const isVerified = c.email_verified === true;
+        const notExpired = typeof c.exp === 'number' && (c.exp * 1000 > Date.now());
+        if (c.aud !== GOOGLE_CLIENT_ID || !okIss || !c.sub || !notExpired || !isVerified) {
+          throw new Error('token Google tidak valid atau email belum terverifikasi');
+        }
+        await doGoogle(c);
+        enterApp();
+      } catch (e) { authMsg('Login Google gagal: ' + errText(e), true); }
+    }
+    async function renderGoogleButton() {
+      const box = document.getElementById('googleBtn'); if (!box) return;
+      try {
+        await loadGsi();
+        google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: onGoogleCredential });
+        google.accounts.id.renderButton(box, { theme: 'outline', size: 'large', text: 'continue_with', width: 280 });
+      } catch (e) { box.textContent = 'Google tidak bisa dimuat: ' + errText(e); }
+    }
+
+    function mountAuth() {
+      if (document.getElementById('authGate')) return;
+      const g = document.createElement('div'); g.id = 'authGate';
+      g.style.cssText = 'position:fixed;inset:0;z-index:70;background:#fff;display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto';
+      g.innerHTML = '<div style="max-width:380px;width:100%;border:2px solid #1a1a1a;border-radius:8px;box-shadow:8px 8px 0 #1a1a1a;padding:22px;background:#f2f5f3;color:#1a1a1a;font-size:13px;line-height:1.5">'
+        + '<h2 style="font-family:Comfortaa,sans-serif;font-weight:700;font-size:18px;margin:0 0 4px">Masuk / Daftar</h2>'
+        + '<p id="authMsg" style="margin:0 0 6px"></p><div id="authBody"></div></div>';
+      document.body.appendChild(g);
+    }
+    function hideAuth() { const g = document.getElementById('authGate'); if (g) g.remove(); }
+    function authMsg(t, bad) { const m = document.getElementById('authMsg'); if (m) { m.textContent = t || ''; m.style.color = bad ? '#d6246e' : '#1a1a1a'; } }
+
+    function enterApp() {
+      hideAuth();
+      const lo = document.getElementById('btnLogout'); if (lo) lo.style.display = '';
+      el.projectCount.textContent = String(memProjects.length);
+      setAccountLabel(accountText());
+    }
+    async function logout() {
+      clearTimeout(saveTimer);
+      try { await sealProjects(); } catch (e) {}
+      currentUser = null; aesKey = null; memProjects = []; currentLabel = '';
+      try { if (window.google && google.accounts) google.accounts.id.disableAutoSelect(); } catch (e) {}
+      const lo = document.getElementById('btnLogout'); if (lo) lo.style.display = 'none';
+      setAccountLabel('');
+      el.btnNewProject.click();
+      el.projectCount.textContent = '0';
+      renderAuth('login');
+    }
+
+    function renderAuth(mode) {
+      mountAuth();
+      mode = mode === 'signup' ? 'signup' : 'login';
+      const b = document.getElementById('authBody');
+      const tab = (id, label, on) => '<button id="' + id + '" type="button" style="flex:1;padding:8px;border:2px solid #1a1a1a;border-radius:6px;font-weight:700;font-family:inherit;cursor:pointer;color:#1a1a1a;background:' + (on ? '#7fcfdc' : '#fff') + '">' + label + '</button>';
+      b.innerHTML = '<div style="display:flex;gap:6px;margin:6px 0 4px">' + tab('authTabLogin', 'Masuk', mode === 'login') + tab('authTabSignup', 'Daftar', mode === 'signup') + '</div>'
+        + '<input id="authUser" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20" placeholder="Username" style="' + AUTH_INPUT + '">'
+        + '<input id="authPass" type="password" autocomplete="' + (mode === 'signup' ? 'new-password' : 'current-password') + '" maxlength="72" placeholder="Password" style="' + AUTH_INPUT + '">'
+        + (mode === 'signup' ? '<input id="authPass2" type="password" autocomplete="new-password" maxlength="72" placeholder="Ulangi password" style="' + AUTH_INPUT + '">' : '')
+        + '<button id="authGo" type="button" style="' + AUTH_BTN + 'background:#7fcfdc">' + (mode === 'signup' ? 'Daftar' : 'Masuk') + '</button>'
+        + '<div style="display:flex;align-items:center;gap:8px;margin:12px 0 0;color:#4a4a4a;font-size:12px"><span style="flex:1;border-top:2px solid #1a1a1a;opacity:.2"></span><span>atau</span><span style="flex:1;border-top:2px solid #1a1a1a;opacity:.2"></span></div>'
+        + '<button id="googleCustomBtn" type="button" style="' + AUTH_BTN + 'background:#fff;display:flex;align-items:center;justify-content:center;gap:10px">'
+        + '<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">'
+        + '<path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>'
+        + '<path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>'
+        + '<path fill="#FBBC05" d="M10.53 28.59a14.5 14.5 0 0 1 0-9.18l-7.98-6.19a24.0 24.0 0 0 0 0 21.56l7.98-6.19z"/>'
+        + '<path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>'
+        + '</svg><span>Masuk dengan Google</span></button>'
+        + '<div id="googleBtn" style="display:none"></div>'
+        + '<p id="googleHint" style="margin:8px 0 0;color:#4a4a4a;font-size:11px;text-align:center"></p>';
+      const gBtn = document.getElementById('googleCustomBtn');
+      const gHint = document.getElementById('googleHint');
+      if (googleReady()) {
+        gHint.textContent = 'Akun Google tersimpan di perangkat ini tanpa enkripsi password.';
+        renderGoogleButton();
+        gBtn.addEventListener('click', () => {
+          const inner = document.querySelector('#googleBtn [role="button"], #googleBtn iframe');
+          if (inner) {
+            try { google.accounts.id.prompt(); } catch (e) {}
+            if (typeof inner.click === 'function') inner.click();
+          } else {
+            authMsg('Google sedang dimuat, coba klik lagi sebentar.', true);
+          }
+        });
+      } else {
+        gHint.textContent = window.HtmlApkBridge
+          ? 'Login Google hanya tersedia saat dibuka lewat browser (http/https).'
+          : 'Isi GOOGLE_CLIENT_ID di file HTML dan buka lewat http/https agar login Google aktif.';
+        gBtn.addEventListener('click', () => {
+          authMsg(window.HtmlApkBridge
+            ? 'Login Google tidak didukung langsung di dalam WebView APK. Gunakan username & password.'
+            : 'Login Google belum aktif: isi GOOGLE_CLIENT_ID di file HTML dan jalankan lewat http:// atau https://.', true);
+        });
+      }
+      authMsg(mode === 'signup'
+        ? 'Buat akun baru. Username 3-20 karakter (huruf kecil, angka, titik, garis bawah), password minimal 8 karakter. Akun dan proyek tersimpan di perangkat ini saja. Lupa password berarti proyek tidak bisa dibuka.'
+        : 'Masuk dengan username dan password.');
+      document.getElementById('authTabLogin').addEventListener('click', () => renderAuth('login'));
+      document.getElementById('authTabSignup').addEventListener('click', () => renderAuth('signup'));
+      const btn = document.getElementById('authGo');
+      const go = async () => {
+        const u = document.getElementById('authUser').value.trim().toLowerCase();
+        const p = document.getElementById('authPass').value;
+        if (!/^[a-z0-9_.]{3,20}$/.test(u)) { authMsg('Username 3-20 karakter: huruf kecil, angka, titik, atau garis bawah.', true); return; }
+        if (p.length < 8 || p.length > 72) { authMsg('Password harus 8-72 karakter.', true); return; }
+        if (mode === 'signup' && p !== document.getElementById('authPass2').value) { authMsg('Ulangi password tidak sama.', true); return; }
+        if (Date.now() < lockUntil) { authMsg('Terlalu banyak percobaan. Coba lagi dalam ' + Math.ceil((lockUntil - Date.now()) / 1000) + ' detik.', true); return; }
+        btn.disabled = true; authMsg('Memproses...');
+        try {
+          if (mode === 'signup') {
+            const r = await doSignup(u, p);
+            if (r === 'exists') { authMsg('Username sudah dipakai.', true); btn.disabled = false; return; }
+            enterApp();
+          } else if (await doLogin(u, p)) {
+            failCount = 0; enterApp();
+          } else {
+            failCount++;
+            if (failCount >= 5) { lockUntil = Date.now() + 30000; failCount = 0; }
+            authMsg('Username atau password salah.', true); btn.disabled = false;
+          }
+        } catch (e) {
+          authMsg('Gagal: ' + errText(e), true); btn.disabled = false;
+        }
+      };
+      btn.addEventListener('click', go);
+      ['authUser', 'authPass', 'authPass2'].forEach(id => {
+        const x = document.getElementById(id);
+        if (x) x.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+      });
+    }
+
+    function startAuth() {
+      const box = document.querySelector('header > div:last-child');
+      const lab = document.createElement('span'); lab.id = 'accountLabel'; lab.className = 'text-[11px] text-slate-400'; lab.style.maxWidth = '220px'; lab.style.wordBreak = 'break-all';
+      const out = document.createElement('button'); out.id = 'btnLogout'; out.type = 'button'; out.textContent = 'Keluar'; out.style.display = 'none';
+      out.className = 'btn-anim text-sm px-4 py-2 rounded-lg cursor-pointer';
+      out.addEventListener('click', logout);
+      box.prepend(out); box.prepend(lab);
+      mountAuth();
+      if (!(window.crypto && crypto.subtle)) {
+        document.getElementById('authBody').innerHTML = '';
+        authMsg('Browser/aplikasi ini tidak mendukung enkripsi (WebCrypto). Buka lewat Chrome terbaru.', true);
+        return;
+      }
+      renderAuth('login');
+    }
+    startAuth();
   </script>
 </body>
 </html>
